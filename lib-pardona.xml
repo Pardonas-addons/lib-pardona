@@ -2,4 +2,5 @@
     <Script file="LibStub\LibStub.lua"/>
     <Script file="LibPardona-1.0\LibPardona-1.0.lua"/>
     <Script file="LibPardona-1.0\Style.lua"/>
+    <Script file="LibPardona-1.0\Profiles.lua"/>
 </Ui>

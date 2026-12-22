@@ -2,8 +2,8 @@
 -- Shared "Pardona" entry point for all Pardona addons: one settings category, one addon
 -- compartment entry, one minimap button and one LibDataBroker launcher.
 -- Embedded library (LibStub). The highest MINOR wins and takes over the existing state.
--- The style API lives in Style.lua (loaded after this file by lib-pardona.xml); keep
--- STYLE_FILE_MINOR there equal to MINOR here.
+-- The style API lives in Style.lua and the profiles in Profiles.lua (both loaded after this file by
+-- lib-pardona.xml); keep STYLE_FILE_MINOR and PROFILES_FILE_MINOR there equal to MINOR here.
 -- License: MIT
 
 -- Folder name of the embedding addon (first value of the file vararg), nil if unavailable.
@@ -12,7 +12,7 @@ if (type(issecretvalue) == "function" and issecretvalue(ADDON_NAME)) or type(ADD
     ADDON_NAME = nil
 end
 
-local MAJOR, MINOR = "LibPardona-1.0", 6
+local MAJOR, MINOR = "LibPardona-1.0", 7
 
 assert(LibStub, MAJOR .. " requires LibStub")
 local LP, oldMinor = LibStub:NewLibrary(MAJOR, MINOR)
@@ -76,6 +76,7 @@ local L = {
     DIAG_ACTIVE = "Active library: MINOR %s (from %s), style %s, menu %s",
     DIAG_ADDON = "%s %s – Lib %s",
     DIAG_OTHER = "Other copies: %s",
+    DIAG_PROFILE = " – Profile %s",
 }
 
 local locale = (type(GetLocale) == "function") and GetLocale() or "enUS"
@@ -95,6 +96,7 @@ if locale == "deDE" then
     L.DIAG_ACTIVE = "Lib aktiv: MINOR %s (aus %s), Stil %s, Menü %s"
     L.DIAG_ADDON = "%s %s – Lib %s"
     L.DIAG_OTHER = "Weitere Kopien: %s"
+    L.DIAG_PROFILE = " – Profil %s"
 end
 
 ---------------------------------------------------------------------------
@@ -257,6 +259,14 @@ local function IsRegisteredFolder(addon)
     return false
 end
 
+-- Active profile name of an addon (Profiles.lua), nil without registered profiles.
+local function ProfileName(id)
+    if type(LP._ProfileName) ~= "function" then return nil end
+    local ok, name = pcall(LP._ProfileName, LP, id)
+    if not ok or IsSecret(name) or type(name) ~= "string" then return nil end
+    return name
+end
+
 local function BuildDiagnostics()
     local copies = KnownCopies()
     local diag = {
@@ -277,6 +287,7 @@ local function BuildDiagnostics()
                 addon = entry.addon,
                 version = GetVersion(entry) or "-",
                 libMinor = HighestCopyMinor(copies, entry.addon),
+                profile = ProfileName(id),
             }
         end
     end
@@ -317,7 +328,9 @@ local function PrintDiagnostics()
     local diag = BuildDiagnostics()
     local lines = { ActiveLine(diag) }
     for _, info in ipairs(diag.addons) do
-        lines[#lines + 1] = L.DIAG_ADDON:format(tostring(info.name), info.version, LibText(info.libMinor))
+        local line = L.DIAG_ADDON:format(tostring(info.name), info.version, LibText(info.libMinor))
+        if info.profile then line = line .. L.DIAG_PROFILE:format(info.profile) end
+        lines[#lines + 1] = line
     end
     lines[#lines + 1] = OtherCopiesLine(diag)
     for _, line in ipairs(lines) do print(CHAT_PREFIX .. " " .. line) end

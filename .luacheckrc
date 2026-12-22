@@ -18,6 +18,7 @@ read_globals = {
     "BackdropTemplateMixin",
     "C_AddOns",
     "C_EventUtils",
+    "C_Timer",
     "GameTooltip",
     "LibStub",
     "Minimap",
@@ -32,12 +33,15 @@ read_globals = {
     "GetCursorPosition",
     "GetLocale",
     "GetMinimapShape",
+    "GetRealmName",
     "hooksecurefunc",
     "InCombatLockdown",
     "IsLoggedIn",
     "issecretvalue",
     "SharedTooltip_SetBackdropStyle",
     "time",
+    "UnitClass",
+    "UnitName",
 }
 
 -- In-game test addon (developer tool, not packaged)

@@ -22,6 +22,8 @@ Target client: WoW Forever (Mainline API). Texts: English and German.
   - Tooltip: "Pardona's Addons" and one line `Name: Status` per addon.
 - **LibDataBroker launcher "Pardona"** – only if `LibDataBroker-1.1` is already loaded by another addon
   (e.g. Titan Panel, ChocolateBar). LibDataBroker is not embedded.
+- **Profiles** (MINOR 7): named settings profiles with a ready-made panel – see
+  [Profiles (MINOR 7)](#profiles-minor-7).
 - **Style API "Pardona"** (MINOR 4): one shared look for your own and Blizzard frames, tooltips, icons,
   status bars and FontStrings – see [Style API (MINOR 4)](#style-api-minor-4).
 
@@ -45,8 +47,9 @@ Libs\lib-pardona\lib-pardona.xml
 ```
 
 `lib-pardona.xml` loads `LibStub\LibStub.lua`, then `LibPardona-1.0\LibPardona-1.0.lua` and then
-`LibPardona-1.0\Style.lua` (the style API, see below). Always embed the whole `lib-pardona` folder and load it
-through `lib-pardona.xml`; listing only `LibPardona-1.0.lua` in a TOC leaves out the style API.
+`LibPardona-1.0\Style.lua` (the style API) and `LibPardona-1.0\Profiles.lua` (profiles, see below). Always embed
+the whole `lib-pardona` folder and load it through `lib-pardona.xml`; listing only `LibPardona-1.0.lua` in a TOC
+leaves out the style API and the profiles.
 
 **Convention:** every Pardona addon embeds the library at exactly `Libs\lib-pardona` inside its own
 folder. The textures (`Pardona.tga`, `PardonaMinimap.tga` in `LibPardona-1.0\Textures`) are then
@@ -81,6 +84,7 @@ local LP = LibStub("LibPardona-1.0")
 | `LP:ToggleMinimap()` | Shortcut for `LP:SetMinimapHidden(not LP:IsMinimapHidden())`; returns the new hidden state. |
 | `LP:RefreshMinimapButton()` | Re-anchors the shared minimap button on the minimap edge (follows `GetMinimapShape()`, including `"SQUARE"`). The library calls it itself when the minimap changes its size (`OnSizeChanged` hook, installed once); call it after changing the minimap shape. (MINOR 4) |
 | Style API | `LP:ApplyStyle`, `LP:RemoveStyle`, … – see [Style API (MINOR 4)](#style-api-minor-4). |
+| Profiles | `LP:RegisterProfiles`, `LP:SetProfile`, `LP:CreateProfilePanel`, … – see [Profiles (MINOR 7)](#profiles-minor-7). |
 
 `info` fields:
 
@@ -281,12 +285,13 @@ MINOR, and which other copies are loaded (e.g. the test addon).
 
   ```
   Pardona: Active library: MINOR 6 (from LibPardonaTest), style 1, menu 1
-  Pardona: Buff Reminder 1.3.0 – Lib 6
+  Pardona: Buff Reminder 1.3.0 – Lib 7 – Profile Main
   Pardona: ToolTips dev – Lib < 6
   Pardona: Other copies: LibPardonaTest (6)
   ```
 
-  One line per registered addon (name, version as in the overview, library MINOR). The last line only
+  One line per registered addon (name, version as in the overview, library MINOR and, since MINOR 7, the
+  active profile if the addon uses `LP:RegisterProfiles`). The last line only
   appears if copies of addons that are not registered are loaded. A missing `STYLE_VERSION` or
   `MENU_VERSION` is shown as `-`. German clients: `Lib aktiv: MINOR 6 (aus …), Stil 1, Menü 1` and
   `Weitere Kopien: …`.
@@ -315,7 +320,8 @@ Returns a new table on every call:
     addons = {                      -- in registration order
         { id = "BuffReminder", name = "Buff Reminder", addon = "PardonasBuffReminder",
           version = "1.3.0",        -- as in the overview, also "dev" or "-"
-          libMinor = 6 },           -- highest recorded MINOR of info.addon, nil if unknown (< 6)
+          libMinor = 6,             -- highest recorded MINOR of info.addon, nil if unknown (< 6)
+          profile = "Main" },       -- active profile name (MINOR 7), nil without RegisterProfiles
     },
     copies = {                      -- all recorded copies, sorted by addon
         { addon = "LibPardonaTest", minor = 6, registered = true },
@@ -340,6 +346,163 @@ end
 ### Version check
 
 `LP.DIAGNOSTICS_VERSION` is `1` since MINOR 6.
+
+## Profiles (MINOR 7)
+
+Named settings profiles for Pardona addons, e.g. one profile for the main character and one for the
+alts. Every character uses `"Default"` until the player chooses another profile. The library stores
+the profiles in the addon's account-wide SavedVariables and ships a ready-made profile panel. It lives
+in `LibPardona-1.0\Profiles.lua`, which `lib-pardona.xml` loads automatically.
+
+### Version check
+
+`LP.PROFILES_VERSION` is `1` since MINOR 7. Older copies of the library have no profiles, and LibStub
+may hand you such a copy if another addon ships an older version:
+
+```lua
+if LP.PROFILES_VERSION then
+    db = LP:RegisterProfiles("BuffReminder", { store = BuffReminderDB, defaults = DEFAULTS })
+end
+```
+
+### Functions
+
+| Call | Returns | Description |
+| --- | --- | --- |
+| `LP:RegisterProfiles(id, opts)` | `profile, name` | Enables profiles for an addon. `id` must already be registered with `LP:RegisterAddon`; otherwise, and for wrong types, it raises an error. Calling it again with the same `id` replaces `opts`, keeps the data and returns the current profile (no `onChange`). |
+| `LP:GetProfile(id)` | `profile, name` | Current profile table and its name; `nil` for an unknown `id`. |
+| `LP:GetProfiles(id)` | list | Sorted profile names (new table on every call; empty for an unknown `id`). |
+| `LP:SetProfile(id, name)` | `true` / `"queued"` / `false, message` | Switches to `name` (reason `"switch"`); an unknown name creates a new profile. |
+| `LP:CopyProfile(id, fromName)` | `true` / `"queued"` / `false, message` | Copies `fromName` into the current profile (reason `"copy"`). |
+| `LP:DeleteProfile(id, name)` | `true` / `false, message` | Deletes a profile that is not active. Never queued. |
+| `LP:ResetProfile(id)` | `true` / `"queued"` / `false, message` | Resets the current profile to the defaults (reason `"reset"`). |
+| `LP:CreateProfilePanel(id, parent)` | frame | Profile panel, see below. |
+
+`message` is always a localized text that can be shown to the player.
+
+`opts` fields:
+
+| Field | Type | |
+| --- | --- | --- |
+| `store` | table | required – the addon's **account-wide** SavedVariables table |
+| `defaults` | table | required – default values of one profile; never changed by the library |
+| `migrate` | `function(profile)` | optional – one-time import of old settings into `"Default"` |
+| `onChange` | `function(profile, name, reason)` | optional – after every switch, copy and reset; `reason` is `"switch"`, `"copy"` or `"reset"` |
+| `canChange` | `function(reason) -> true \| false, message` | optional – asked before every action; `reason` is `"switch"`, `"copy"`, `"reset"` or `"delete"` |
+
+### Stored data
+
+```lua
+store.profileData = {
+    profiles = { ["Default"] = { ... }, ["Main"] = { ... } },
+    profileKeys = { ["Pardona - Realm"] = "Main" }, -- "<Character> - <Realm>" -> profile name
+    migrated = true,
+}
+```
+
+- The library touches nothing in `store` except `profileData`.
+- The character key is `UnitName("player") .. " - " .. GetRealmName()`. If it is not available at
+  registration, `"Default"` is used for the moment and the key is determined again at `PLAYER_LOGIN`;
+  if that results in another profile, the library switches to it (with `onChange("switch")`).
+- Active profile = `profileKeys[charKey]`; if the entry or the profile is missing: `"Default"` (created
+  when needed). New characters start with `"Default"`.
+- First registration without `migrated`: `"Default"` is created (empty), `migrate(profile)` is called
+  (protected), then the profile is filled. `migrated = true` is only set after `migrate` ran without
+  error (errors go to `geterrorhandler()`, so it runs again next time). Without `migrate`, `migrated` is
+  set directly.
+- Profile names are trimmed; they must not be empty, longer than 48 characters or secret values
+  (otherwise `false`, "Invalid profile name.").
+- Character-specific data (e.g. window positions per character) belongs in the addon's own
+  `SavedVariablesPerCharacter`, not in a profile.
+
+### Rules
+
+- **Filling** adds to a profile **only** keys that exist in `defaults` and are `nil` in the profile, as
+  deep copies; nested tables follow the same rule recursively. Existing values are never overwritten and
+  no other keys are created. A key that is missing in the profile and not part of `defaults` stays `nil`
+  ("not set by the player") – so an addon can tell `nil`, `false` and `true` apart.
+- Filling happens at registration (active profile), on switch, for a new profile, after copy and after reset.
+- **New profile**: empty table, then filled.
+- **Copy**: the current profile is emptied **in place** (the table stays the same), the source is
+  deep-copied into it, then it is filled. Source = current profile or unknown: `false` and a message.
+- **Reset**: the current profile is emptied **in place**, then filled.
+- **Delete**: not the active profile; entries in `profileKeys` pointing to the deleted profile are removed
+  (those characters fall back to `"Default"`). `"Default"` can be deleted while it is not active.
+  **No** `onChange`.
+- **No `onChange` at registration** – use the returned profile.
+- **`canChange`** is asked (protected) before every action, including delete. `false` means nothing is
+  done or queued; the call returns `false, message` (fallback "Profiles cannot be changed right now.").
+  An error in `canChange` also blocks. Queued actions ask again before they run; if they are blocked then,
+  they are dropped and the message is printed in the chat.
+- **Combat**: during `InCombatLockdown()` `SetProfile`, `CopyProfile` and `ResetProfile` are queued (per
+  addon only the last action), return `"queued"` and print "*Name*: the profile change will be applied
+  after combat." At `PLAYER_REGEN_ENABLED` they run one frame later (`C_Timer.After(0, …)`), after
+  checking combat again; afterwards the chat shows "*Name*: profile "…" is active." `onChange` never
+  runs during combat lockdown. `DeleteProfile` is never queued.
+- `onChange` is called protected (errors go to `geterrorhandler()`). After every change all visible
+  profile panels of the addon are refreshed.
+
+### Panel
+
+`LP:CreateProfilePanel(id, parent)` returns a child frame of `parent`, anchored to its top left and top
+right (full width) with a fixed height of 260 (`panel:GetHeight()`); it needs a width of at least 400
+(German: 440). It is built only from the library's own frames in the Pardona style (no
+`UIDropDownMenu`, no `StaticPopup`, no Ace):
+
+1. Title and short description.
+2. *Current profile*: select button with the active name; it opens a selection list with all profiles
+   and, below them, suggestions that do not exist yet – character key ("Name - Realm"), realm name,
+   localized class name and `"Default"`, marked "(new)".
+3. *New profile*: edit box and *Create* button (Enter works as well); the edit box is cleared afterwards.
+4. *Copy from*: select button with the other profiles (no confirmation).
+5. *Delete a profile*: select button with the other profiles, then a confirmation.
+6. *Reset profile* button, then a confirmation.
+7. Message line: error texts, the combat message or the `canChange` message.
+
+Empty lists show "(none)". Selection lists close on a click outside (like the Pardona menu) and when the
+panel is hidden. The confirmation is one small reusable dialog of the library (Escape closes it). The
+panel refreshes on `OnShow` and after every action; several panels per addon are allowed. The frames are
+not protected, so everything stays usable in combat – actions are queued as described above.
+
+### Example
+
+```lua
+local ADDON = ...
+local LP = LibStub("LibPardona-1.0")
+local DEFAULTS = { locked = false, scale = 1, colors = { r = 1, g = 0.8, b = 0 } }
+local db -- current profile; set again by onChange
+
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(self, _, name)
+    if name ~= ADDON then return end
+    self:UnregisterEvent("ADDON_LOADED")
+    BuffReminderDB = BuffReminderDB or {}
+
+    LP:RegisterAddon("BuffReminder", { --[[ name, icon, db, onClick, ... ]] })
+
+    if LP.PROFILES_VERSION then
+        db = LP:RegisterProfiles("BuffReminder", {
+            store = BuffReminderDB,
+            defaults = DEFAULTS,
+            migrate = function(profile)
+                -- settings from before profiles existed
+                profile.locked = BuffReminderDB.locked
+                BuffReminderDB.locked = nil
+            end,
+            onChange = function(profile)
+                db = profile
+                ApplySettings()
+            end,
+        })
+
+        -- the panel as an own settings tab
+        local tab = CreateFrame("Frame")
+        LP:CreateProfilePanel("BuffReminder", tab)
+        LP:RegisterSettingsCanvas("BuffReminderProfiles", tab, "Buff Reminder – Profiles")
+    end
+end)
+```
 
 ## Conventions for Pardona addons
 
@@ -550,15 +713,23 @@ end
 - `luacheck .` must report 0 warnings / 0 errors (`LibStub/` is the unmodified official file and excluded).
   CI additionally compiles every own `.lua` file with `luac5.1 -p` (Lua 5.1 compiler limits).
 - Bump `MINOR` in `LibPardona-1.0.lua` with every behaviour change and keep `STYLE_FILE_MINOR` in
-  `Style.lua` equal to it; a newer MINOR must keep working with state created by older copies.
+  `Style.lua` and `PROFILES_FILE_MINOR` in `Profiles.lua` equal to it – always raise all three constants
+  together. A newer MINOR must keep working with state created by older copies.
+- The profile code lives completely in `Profiles.lua` (Lua 5.1 limits of 200 locals and 60 upvalues per
+  function); its persistent state is `LP.profileRegs`, `LP.profilePending` and `LP.profilePanels`.
 - Source artwork is in `media/` (not packaged).
 
 ### Test addon
 
-`tools/LibPardonaTest` is an in-game test addon for the style API, the menu entries and the diagnostics (English only, not
-packaged). It registers five menu entries: *Demo window* (like `/lptest demo`), *Tooltip style* (like
+`tools/LibPardonaTest` is an in-game test addon for the style API, the menu entries, the diagnostics and the profiles
+(English only, not packaged). It registers five menu entries: *Demo window* (like `/lptest demo`), *Tooltip style* (like
 `/lptest tip`, checked while the tooltip style is on), *Click counter: N* (dynamic text), *Disabled entry*
-and *Error test* (raises a Lua error on purpose). Install it
+and *Error test* (raises a Lua error on purpose). With profiles (`LP.PROFILES_VERSION`) it calls
+`LP:RegisterProfiles` (defaults `optionA = true`, `value = 5`, `nested = { x = 1, y = 2 }`; `migrate` takes over
+`legacyOptionA`/`legacyValue`/`legacyExp`; `onChange` prints reason and name; `canChange` is blocked by
+`/lptest profile block`) and adds a settings page *LibPardona Test* below "Pardona's Addons": checkbox
+`optionA`, `value` with -/+ buttons, `expTest` (`nil`/`false`/`true`), `nested.x`/`nested.y`, and below
+them the profile panel (width 440) and a hint line. Install it
 together with the current library checkout:
 
 ```powershell
@@ -589,13 +760,21 @@ permissions for the WoW folder.
 | `/lptest bar` | `StyleStatusBar` on `GameTooltipStatusBar` on/off (no fill). |
 | `/lptest combat` | Thin style on `PlayerFrame` on/off; prints `true` / `queued` / `false`. |
 | `/lptest minimap` | Calls `LP:RefreshMinimapButton()` and prints `GetMinimapShape()`. |
-| `/lptest status` | `LP.minor`, `LP.STYLE_VERSION`, `LP.MENU_VERSION`, `LP.DIAGNOSTICS_VERSION`, `LP.activeFrom` and both `IsStyled` values of all test targets. |
-| `/lptest diag` | Prints `LP:GetDiagnostics()` field by field: `minor`, `from`, the three versions, `id`/`addon`/`version`/`libMinor` of every addon and `addon`/`minor`/`registered` of every recorded copy. Shows the folder names read from the file vararg. |
+| `/lptest status` | `LP.minor`, `LP.STYLE_VERSION`, `LP.MENU_VERSION`, `LP.DIAGNOSTICS_VERSION`, `LP.PROFILES_VERSION`, `LP.activeFrom` and both `IsStyled` values of all test targets. |
+| `/lptest diag` | Prints `LP:GetDiagnostics()` field by field: `minor`, `from`, the three versions, `id`/`addon`/`version`/`libMinor`/`profile` of every addon and `addon`/`minor`/`registered` of every recorded copy. Shows the folder names read from the file vararg. |
 | `/lptest audit` | Lists every entry of `LP.styleRegistry` with its variant and whether its border frame has a `SetBackdrop` method or a `backdropInfo` field (both expected: no). Ends with `audit ok` or the number of findings. |
+| `/lptest profile` | Current profile, character key and its stored entry, profile list, `optionA`/`value`/`expTest`/`nested`, `migrated` and the block state. |
+| `/lptest profile set <name>` / `copy <name>` / `del <name>` | `LP:SetProfile` / `LP:CopyProfile` / `LP:DeleteProfile`; prints the return values. The name keeps its case and spaces. |
+| `/lptest profile reset` | `LP:ResetProfile`. |
+| `/lptest profile exp` | `expTest` in the current profile cycles `nil` -> `false` -> `true` -> `nil` (not in `defaults`, so `nil` survives filling). |
+| `/lptest profile block` | `canChange` returns `false, "Test block active"` on/off. |
+| `/lptest profile legacy` | Deletes `LibPardonaTestDB.profileData` and writes `legacyOptionA = false`, `legacyValue = 9`, `legacyExp = false`; then `/reload` to test `migrate`. |
+| `/lptest profile open` | `LP:OpenSettings("LibPardonaTest")`. |
 | `/lptest nomenu` | Toggles whether the test addon passes `menu` and registers again with the same id; prints `menu entries on` / `menu entries off`. |
 
 ## Changelog
 
+- **1.3.0 (MINOR 7)**: Profiles: LP:RegisterProfiles, profile functions, profile panel (LP:CreateProfilePanel), combat queue, LP.PROFILES_VERSION; /pardona and LP:GetDiagnostics() show the active profile.
 - **1.2.0 (MINOR 6)**: Per-addon menu entries (`info.menu`, `LP.MENU_VERSION`); one addon with entries
   opens the menu; minimap button hide/show also applied when the minimap size is secret. Suite
   diagnostics: every copy records its embedding addon, `/pardona` chat output, *Lib* column and footer

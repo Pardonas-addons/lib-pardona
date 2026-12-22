@@ -1,4 +1,4 @@
--- LibPardonaTest – in-game test addon for the LibPardona-1.0 style API and menu entries.
+-- LibPardonaTest – in-game test addon for the LibPardona-1.0 style API, menu entries, diagnostics and profiles.
 -- Developer tool (English only), not packaged. Install with tools\install-test.ps1.
 
 local ADDON = ...
@@ -62,6 +62,13 @@ local HELP = {
     "/lptest diag - LP:GetDiagnostics() field by field (active copy, addons, recorded copies)",
     "/lptest audit - checks every styled frame for a backdrop border (expected: none)",
     "/lptest nomenu - menu entries of the test addon on/off (registers again)",
+    "/lptest profile - current profile, character key, list, values, migrated",
+    "/lptest profile set|copy|del <name> - SetProfile / CopyProfile / DeleteProfile",
+    "/lptest profile reset - ResetProfile",
+    "/lptest profile exp - expTest in the current profile: nil -> false -> true -> nil",
+    "/lptest profile block - canChange block on/off",
+    "/lptest profile legacy - delete profileData, write legacy values (then /reload)",
+    "/lptest profile open - open the test addon's settings page",
 }
 
 local function PrintHelp()
@@ -306,7 +313,8 @@ end
 
 local function CmdStatus()
     Print("LP.minor:", LP.minor, "LP.STYLE_VERSION:", LP.STYLE_VERSION, "LP.MENU_VERSION:", LP.MENU_VERSION,
-        "LP.DIAGNOSTICS_VERSION:", LP.DIAGNOSTICS_VERSION, "LP.activeFrom:", LP.activeFrom)
+        "LP.DIAGNOSTICS_VERSION:", LP.DIAGNOSTICS_VERSION, "LP.PROFILES_VERSION:", LP.PROFILES_VERSION,
+        "LP.activeFrom:", LP.activeFrom)
     for _, target in ipairs(StatusTargets()) do
         local variant, queued = LP:IsStyled(target[2])
         Print(target[1] .. ":", variant, queued)
@@ -328,7 +336,7 @@ local function CmdDiag()
     Print("addons:", #diag.addons)
     for i, info in ipairs(diag.addons) do
         Print("  addon " .. i .. ":", "id", info.id, "addon", info.addon, "version", info.version,
-            "libMinor", info.libMinor)
+            "libMinor", info.libMinor, "profile", info.profile)
     end
     Print("copies:", #diag.copies)
     for i, copy in ipairs(diag.copies) do
@@ -368,6 +376,178 @@ local function CmdAudit()
         Print("audit ok (" .. entries .. " entries)")
     else
         Print("audit: " .. findings .. " finding(s) in " .. entries .. " entries")
+    end
+end
+
+---------------------------------------------------------------------------
+-- Profiles (LP.PROFILES_VERSION)
+---------------------------------------------------------------------------
+local PROFILE_ID = "LibPardonaTest"
+local profile -- current profile table (set again by onChange)
+local profileBlock = false
+local settings -- { canvas, check, value, exp, nested }
+
+local function Show(value)
+    if value == nil then return "nil" end
+    return tostring(value)
+end
+
+local function UpdateSettings()
+    if not settings or not profile then return end
+    settings.check:SetChecked(profile.optionA == true)
+    settings.value:SetText("value: " .. Show(profile.value))
+    settings.exp:SetText("expTest: " .. Show(profile.expTest))
+    local nested = type(profile.nested) == "table" and profile.nested or {}
+    settings.nested:SetText("nested.x: " .. Show(nested.x) .. "   nested.y: " .. Show(nested.y))
+end
+
+local function ChangeValue(delta)
+    if not profile then return end
+    profile.value = (type(profile.value) == "number" and profile.value or 0) + delta
+    UpdateSettings()
+end
+
+local function SettingsText(canvas, y, font)
+    local fs = canvas:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
+    fs:SetPoint("TOPLEFT", canvas, "TOPLEFT", 16, y)
+    fs:SetJustifyH("LEFT")
+    return fs
+end
+
+local function BuildSettings()
+    if settings or not LP.PROFILES_VERSION then return end
+    local canvas = CreateFrame("Frame")
+    local title = SettingsText(canvas, -16, "GameFontNormalLarge")
+    title:SetText("LibPardona Test")
+
+    local check = CreateFrame("CheckButton", nil, canvas, "UICheckButtonTemplate")
+    check:SetSize(26, 26)
+    check:SetPoint("TOPLEFT", canvas, "TOPLEFT", 12, -44)
+    local checkLabel = check:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    checkLabel:SetPoint("LEFT", check, "RIGHT", 4, 0)
+    checkLabel:SetText("optionA")
+    check:SetScript("OnClick", function(self)
+        if profile then profile.optionA = self:GetChecked() and true or false end
+        UpdateSettings()
+    end)
+
+    local value = SettingsText(canvas, -80)
+    local minus = CreateFrame("Button", nil, canvas, "UIPanelButtonTemplate")
+    minus:SetSize(26, 22)
+    minus:SetPoint("TOPLEFT", canvas, "TOPLEFT", 120, -76)
+    minus:SetText("-")
+    minus:SetScript("OnClick", function() ChangeValue(-1) end)
+    local plus = CreateFrame("Button", nil, canvas, "UIPanelButtonTemplate")
+    plus:SetSize(26, 22)
+    plus:SetPoint("LEFT", minus, "RIGHT", 4, 0)
+    plus:SetText("+")
+    plus:SetScript("OnClick", function() ChangeValue(1) end)
+
+    local exp = SettingsText(canvas, -106)
+    local nested = SettingsText(canvas, -126)
+
+    local panel = LP:CreateProfilePanel(PROFILE_ID, canvas)
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT", canvas, "TOPLEFT", 16, -156)
+    panel:SetWidth(440)
+
+    local hint = SettingsText(canvas, -156 - panel:GetHeight() - 12, "GameFontDisableSmall")
+    hint:SetText("Hint: /lptest profile prints the stored data; /lptest profile block blocks changes.")
+
+    settings = { canvas = canvas, check = check, value = value, exp = exp, nested = nested, panel = panel }
+    canvas:SetScript("OnShow", UpdateSettings)
+    LP:RegisterSettingsCanvas(PROFILE_ID, canvas, "LibPardona Test")
+end
+
+local function MigrateLegacy(p)
+    local db = LibPardonaTestDB
+    if db.legacyOptionA ~= nil then p.optionA = db.legacyOptionA end
+    if db.legacyValue ~= nil then p.value = db.legacyValue end
+    if db.legacyExp ~= nil then p.expTest = db.legacyExp end
+    db.legacyOptionA, db.legacyValue, db.legacyExp = nil, nil, nil
+end
+
+local function RegisterProfiles()
+    if not LP.PROFILES_VERSION then return end
+    profile = LP:RegisterProfiles(PROFILE_ID, {
+        store = LibPardonaTestDB,
+        defaults = { optionA = true, value = 5, nested = { x = 1, y = 2 } },
+        migrate = MigrateLegacy,
+        onChange = function(p, name, reason)
+            profile = p
+            Print("onChange:", reason, name)
+            UpdateSettings()
+        end,
+        canChange = function()
+            if profileBlock then return false, "Test block active" end
+            return true
+        end,
+    })
+    BuildSettings()
+end
+
+local function PrintResult(label, ...)
+    Print(label, ...)
+    UpdateSettings()
+end
+
+local function CmdProfile(args, rest)
+    if not LP.PROFILES_VERSION then
+        Print("profiles are missing (active MINOR " .. tostring(LP.minor) .. ")")
+        return
+    end
+    local sub = args[1]
+    -- the name keeps its case and inner spaces: read it from the original text
+    local name = rest:match("^%S+%s+(.-)%s*$")
+    if sub == nil then
+        local p, current = LP:GetProfile(PROFILE_ID)
+        local data = LibPardonaTestDB.profileData
+        local keys = type(data) == "table" and data.profileKeys or {}
+        local charKey = "(unknown)"
+        if type(UnitName) == "function" and type(GetRealmName) == "function" then
+            local unit, realm = UnitName("player"), GetRealmName()
+            if not IsSecret(unit) and not IsSecret(realm) and type(unit) == "string" and type(realm) == "string" then
+                charKey = unit .. " - " .. realm
+            end
+        end
+        Print("current:", current, "charKey:", charKey, "stored:", Show(keys[charKey]))
+        Print("profiles:", table.concat(LP:GetProfiles(PROFILE_ID), ", "))
+        if p then
+            local nested = type(p.nested) == "table" and p.nested or {}
+            Print("optionA:", Show(p.optionA), "value:", Show(p.value), "expTest:", Show(p.expTest),
+                "nested.x:", Show(nested.x), "nested.y:", Show(nested.y))
+        end
+        Print("migrated:", Show(type(data) == "table" and data.migrated or nil), "block:", profileBlock)
+    elseif sub == "set" then
+        PrintResult("SetProfile:", LP:SetProfile(PROFILE_ID, name))
+    elseif sub == "copy" then
+        PrintResult("CopyProfile:", LP:CopyProfile(PROFILE_ID, name))
+    elseif sub == "del" then
+        PrintResult("DeleteProfile:", LP:DeleteProfile(PROFILE_ID, name))
+    elseif sub == "reset" then
+        PrintResult("ResetProfile:", LP:ResetProfile(PROFILE_ID))
+    elseif sub == "exp" then
+        local p = LP:GetProfile(PROFILE_ID)
+        if not p then return end
+        if p.expTest == nil then
+            p.expTest = false
+        elseif p.expTest == false then
+            p.expTest = true
+        else
+            p.expTest = nil
+        end
+        PrintResult("expTest:", Show(p.expTest))
+    elseif sub == "block" then
+        profileBlock = not profileBlock
+        Print("canChange block:", profileBlock)
+    elseif sub == "legacy" then
+        LibPardonaTestDB.profileData = nil
+        LibPardonaTestDB.legacyOptionA, LibPardonaTestDB.legacyValue, LibPardonaTestDB.legacyExp = false, 9, false
+        Print("profileData deleted, legacy values written - now /reload")
+    elseif sub == "open" then
+        Print("OpenSettings:", LP:OpenSettings(PROFILE_ID))
+    else
+        Print("usage: /lptest profile [set|copy|del <name> | reset | exp | block | legacy | open]")
     end
 end
 
@@ -432,6 +612,7 @@ end
 -- Slash command
 ---------------------------------------------------------------------------
 local COMMANDS = {
+    profile = CmdProfile,
     audit = CmdAudit,
     diag = CmdDiag,
     nomenu = CmdNoMenu,
@@ -456,7 +637,9 @@ local function OnSlash(msg)
         PrintHelp()
         return
     end
-    local ok, err = pcall(handler, args)
+    -- original text after the command word (case and spaces kept)
+    local rest = msg:match("^%s*%S+%s*(.-)%s*$") or ""
+    local ok, err = pcall(handler, args, rest)
     if not ok then Print("error:", err) end
 end
 
@@ -473,5 +656,6 @@ events:SetScript("OnEvent", function(self, event, name)
     if event ~= "ADDON_LOADED" or name ~= ADDON then return end
     self:UnregisterEvent("ADDON_LOADED")
     Register()
+    RegisterProfiles()
 end)
 SafeRegisterEvent(events, "ADDON_LOADED")
