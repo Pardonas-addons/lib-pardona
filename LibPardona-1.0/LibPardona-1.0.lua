@@ -12,7 +12,7 @@ if (type(issecretvalue) == "function" and issecretvalue(ADDON_NAME)) or type(ADD
     ADDON_NAME = nil
 end
 
-local MAJOR, MINOR = "LibPardona-1.0", 7
+local MAJOR, MINOR = "LibPardona-1.0", 8
 
 assert(LibStub, MAJOR .. " requires LibStub")
 local LP, oldMinor = LibStub:NewLibrary(MAJOR, MINOR)

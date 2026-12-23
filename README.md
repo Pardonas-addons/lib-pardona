@@ -462,7 +462,10 @@ right (full width) with a fixed height of 260 (`panel:GetHeight()`); it needs a 
 6. *Reset profile* button, then a confirmation.
 7. Message line: error texts, the combat message or the `canChange` message.
 
-Empty lists show "(none)". Selection lists close on a click outside (like the Pardona menu) and when the
+*Copy from* and *Delete a profile* show the placeholder "Choose a profile". While there is no profile
+other than the active one, they show "No other profiles" and are disabled (dimmed arrow, no list).
+
+Selection lists close on a click outside (like the Pardona menu) and when the
 panel is hidden. The confirmation is one small reusable dialog of the library (opening a
 selection list closes it). Escape closes only the open selection list or confirmation, the options window
 stays open; during combat Escape may close the options window as well. The
@@ -779,6 +782,7 @@ permissions for the WoW folder.
 
 ## Changelog
 
+- **1.3.1 (MINOR 8)**: Profile panel: the "New profile" edit box uses the Pardona style and lines up with the other controls; "Copy from" and "Delete a profile" show a placeholder and are disabled when there is no other profile.
 - **1.3.0 (MINOR 7)**: Profiles: LP:RegisterProfiles, profile functions, profile panel (LP:CreateProfilePanel), combat queue, LP.PROFILES_VERSION; /pardona and LP:GetDiagnostics() show the active profile.
 - **1.2.0 (MINOR 6)**: Per-addon menu entries (`info.menu`, `LP.MENU_VERSION`); one addon with entries
   opens the menu; minimap button hide/show also applied when the minimap size is secret. Suite

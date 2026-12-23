@@ -4,7 +4,7 @@
 -- Only the copy that has just taken over the library runs this file, and only once.
 -- License: MIT
 
-local PROFILES_FILE_MINOR = 7 -- always equal to MINOR in LibPardona-1.0.lua and STYLE_FILE_MINOR
+local PROFILES_FILE_MINOR = 8 -- always equal to MINOR in LibPardona-1.0.lua and STYLE_FILE_MINOR
 local LP = LibStub and LibStub("LibPardona-1.0", true)
 if not LP or LP.minor ~= PROFILES_FILE_MINOR or LP.profilesLoadedMinor == PROFILES_FILE_MINOR then return end
 LP.profilesLoadedMinor = PROFILES_FILE_MINOR
@@ -42,6 +42,8 @@ local L = {
     PROFILE_DELETE = "Delete a profile",
     PROFILE_RESET = "Reset profile",
     PROFILE_NONE = "(none)",
+    PROFILE_CHOOSE = "Choose a profile",
+    PROFILE_NO_OTHERS = "No other profiles",
     PROFILE_CONFIRM_DELETE = "Delete profile \"%s\"?",
     PROFILE_CONFIRM_RESET = "Reset profile \"%s\" to the default settings?",
     PROFILE_YES = "Yes",
@@ -66,6 +68,8 @@ if type(GetLocale) == "function" and GetLocale() == "deDE" then
     L.PROFILE_DELETE = "Profil löschen"
     L.PROFILE_RESET = "Profil zurücksetzen"
     L.PROFILE_NONE = "(keine)"
+    L.PROFILE_CHOOSE = "Profil wählen"
+    L.PROFILE_NO_OTHERS = "Keine anderen Profile"
     L.PROFILE_CONFIRM_DELETE = "Profil „%s“ löschen?"
     L.PROFILE_CONFIRM_RESET = "Profil „%s“ auf die Standardwerte zurücksetzen?"
     L.PROFILE_YES = "Ja"
@@ -653,6 +657,7 @@ local function CreateSelectButton(panel, kind, y)
     arrow:SetSize(12, 12)
     arrow:SetPoint("RIGHT", button, "RIGHT", -6, 0)
     arrow:SetTexture(ARROW_TEXTURE)
+    button.lpArrow = arrow -- since MINOR 8
     button.lpPanel = panel
     button.lpKind = kind
     button:SetScript("OnClick", function(self) LP:_ToggleProfileList(self) end)
@@ -906,9 +911,23 @@ function LP:_ProfilePanelCreate(panel)
     self:_ProfilePanelAction(panel, "create", text)
 end
 
+-- Placeholder of "Copy from" and "Delete a profile"; disabled while there is no other profile.
+-- Panels built by MINOR 7 have no lpArrow and keep their old look.
+local function RefreshPlaceholder(panel, button)
+    if not button or not button.lpArrow then return end
+    local first = ListItems(panel.lpId, button.lpKind)[1]
+    local hasOthers = first ~= nil and first.value ~= nil
+    button.lpText:SetText(hasOthers and L.PROFILE_CHOOSE or L.PROFILE_NO_OTHERS)
+    button.lpText:SetTextColor(StyleColor("hint"))
+    button.lpArrow:SetAlpha(hasOthers and 1 or 0.4)
+    button:SetEnabled(hasOthers)
+end
+
 function LP:_RefreshProfilePanel(panel)
     local _, name = self:GetProfile(panel.lpId)
     panel.lpCurrent.lpText:SetText(name or "")
+    RefreshPlaceholder(panel, panel.lpCopy)
+    RefreshPlaceholder(panel, panel.lpDelete)
     local message = panel.lpMessage
     if panel.lpMessageText then
         message:SetText(panel.lpMessageText)
@@ -954,19 +973,28 @@ local function BuildPanel(panel)
 
     -- new profile: edit box + create button (Enter creates as well)
     CreateLabel(panel, L.PROFILE_NEW, -94)
-    local edit = CreateFrame("EditBox", nil, panel)
-    edit:SetSize(CONTROL_WIDTH - 80, ROW_HEIGHT)
-    edit:SetPoint("TOPLEFT", panel, "TOPLEFT", CONTROL_X, -94)
+    -- The box carries the same style as the select buttons; the edit box inside has none of its own.
+    local box = CreateFrame("Frame", nil, panel)
+    box:SetSize(CONTROL_WIDTH - 80, ROW_HEIGHT)
+    box:SetPoint("TOPLEFT", panel, "TOPLEFT", CONTROL_X, -94)
+    StyleFrame(box, "button")
+    local edit = CreateFrame("EditBox", nil, box)
+    edit:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -2)
+    edit:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -8, 2)
     edit:SetAutoFocus(false)
     edit:SetMaxLetters(MAX_NAME_LENGTH)
+    -- LP:StyleFontString only accepts FontStrings: same font and colour as role "text"
     edit:SetFontObject("GameFontHighlight")
-    edit:SetTextInsets(6, 6, 0, 0)
-    StyleFrame(edit, "thin")
+    edit:SetTextColor(StyleColor("text"))
+    edit:SetJustifyH("LEFT")
+    edit:SetJustifyV("MIDDLE")
     edit:SetScript("OnEnterPressed", function() LP:_ProfilePanelCreate(panel) end)
     edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    box:EnableMouse(true)
+    box:SetScript("OnMouseDown", function() edit:SetFocus() end)
     panel.lpEdit = edit
     local create = CreateTextButton(panel, L.PROFILE_CREATE, 74)
-    create:SetPoint("TOPLEFT", panel, "TOPLEFT", CONTROL_X + CONTROL_WIDTH - 74, -94)
+    create:SetPoint("LEFT", box, "RIGHT", 6, 0) -- right edge at CONTROL_X + CONTROL_WIDTH
     create:SetScript("OnClick", function() LP:_ProfilePanelCreate(panel) end)
     panel.lpCreate = create
 
