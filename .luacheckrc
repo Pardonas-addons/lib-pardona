@@ -33,6 +33,7 @@ read_globals = {
     "GetCursorPosition",
     "GetLocale",
     "GetMinimapShape",
+    "GetNormalizedRealmName",
     "GetRealmName",
     "hooksecurefunc",
     "InCombatLockdown",
@@ -41,6 +42,7 @@ read_globals = {
     "SharedTooltip_SetBackdropStyle",
     "time",
     "UnitClass",
+    "UnitFullName",
     "UnitName",
 }
 

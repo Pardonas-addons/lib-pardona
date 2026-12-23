@@ -128,20 +128,34 @@ local function Chat(text)
     print(CHAT_PREFIX .. " " .. text)
 end
 
--- Non-empty, non-secret string result of fn(...), or nil (also if fn does not exist).
-local function SafeString(fn, ...)
+-- Non-empty, non-secret string result number index of fn(...), or nil (also if fn does not exist).
+local function SafeStringAt(index, fn, ...)
     if type(fn) ~= "function" then return nil end
-    local ok, value = pcall(fn, ...)
-    if not ok or IsSecret(value) or type(value) ~= "string" or value == "" then return nil end
+    local results = { pcall(fn, ...) }
+    local value = results[index + 1]
+    if not results[1] or IsSecret(value) or type(value) ~= "string" or value == "" then return nil end
     return value
 end
 
--- "<Character> - <Realm>", or nil while name or realm are not available.
+local function SafeString(fn, ...)
+    return SafeStringAt(1, fn, ...)
+end
+
+-- Realm name, or nil if it is not available or empty (WoW Forever has no realms and returns "").
+local function RealmName()
+    return SafeString(GetRealmName) or SafeString(GetNormalizedRealmName)
+end
+
+-- "<Character> - <Realm>"; without a realm "<First name> <Last name>" (UnitFullName in WoW Forever),
+-- otherwise only the name. nil while the name is not available.
 local function CharKey()
     local name = SafeString(UnitName, "player")
-    local realm = SafeString(GetRealmName)
-    if not name or not realm then return nil end
-    return name .. " - " .. realm
+    if not name then return nil end
+    local realm = RealmName()
+    if realm then return name .. " - " .. realm end
+    local lastName = SafeStringAt(2, UnitFullName, "player")
+    if lastName then return (SafeStringAt(1, UnitFullName, "player") or name) .. " " .. lastName end
+    return name
 end
 
 local function AddonName(id)
@@ -444,6 +458,12 @@ function LP:_ProfileName(id)
     return reg and reg.current or nil
 end
 
+-- Character key of the registration for the test addon (nil while it is not available).
+function LP:_ProfileCharKey(id)
+    local reg = regs[id]
+    return reg and reg.charKey or nil
+end
+
 ---------------------------------------------------------------------------
 -- Combat queue and login
 ---------------------------------------------------------------------------
@@ -676,7 +696,7 @@ local function ListItems(id, kind)
         end
     end
     if kind == "switch" then
-        local realm = SafeString(GetRealmName)
+        local realm = RealmName()
         local class = SafeString(UnitClass, "player")
         local seen = {}
         for _, name in ipairs({ reg.charKey or CharKey() or false, realm or false, class or false, DEFAULT_NAME }) do

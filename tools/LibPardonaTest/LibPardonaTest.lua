@@ -503,13 +503,7 @@ local function CmdProfile(args, rest)
         local p, current = LP:GetProfile(PROFILE_ID)
         local data = LibPardonaTestDB.profileData
         local keys = type(data) == "table" and data.profileKeys or {}
-        local charKey = "(unknown)"
-        if type(UnitName) == "function" and type(GetRealmName) == "function" then
-            local unit, realm = UnitName("player"), GetRealmName()
-            if not IsSecret(unit) and not IsSecret(realm) and type(unit) == "string" and type(realm) == "string" then
-                charKey = unit .. " - " .. realm
-            end
-        end
+        local charKey = type(LP._ProfileCharKey) == "function" and LP:_ProfileCharKey(PROFILE_ID) or "(unknown)"
         Print("current:", current, "charKey:", charKey, "stored:", Show(keys[charKey]))
         Print("profiles:", table.concat(LP:GetProfiles(PROFILE_ID), ", "))
         if p then

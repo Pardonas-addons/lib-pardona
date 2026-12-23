@@ -395,13 +395,16 @@ end
 ```lua
 store.profileData = {
     profiles = { ["Default"] = { ... }, ["Main"] = { ... } },
-    profileKeys = { ["Pardona - Realm"] = "Main" }, -- "<Character> - <Realm>" -> profile name
+    profileKeys = { ["Pardona - Realm"] = "Main" }, -- character key -> profile name
     migrated = true,
 }
 ```
 
 - The library touches nothing in `store` except `profileData`.
-- The character key is `UnitName("player") .. " - " .. GetRealmName()`. If it is not available at
+- The character key is `"<Name> - <Realm>"` (`UnitName("player")` and `GetRealmName()`, or
+  `GetNormalizedRealmName()` if that is empty). Without a realm, as in WoW Forever, it is
+  `"<First name> <Last name>"` from `UnitFullName("player")`, e.g. `"Pardona Pyrdacor"`; without a last
+  name it is only the name. If `UnitName` returns nothing at
   registration, `"Default"` is used for the moment and the key is determined again at `PLAYER_LOGIN`;
   if that results in another profile, the library switches to it (with `onChange("switch")`).
 - Active profile = `profileKeys[charKey]`; if the entry or the profile is missing: `"Default"` (created
@@ -451,8 +454,8 @@ right (full width) with a fixed height of 260 (`panel:GetHeight()`); it needs a 
 
 1. Title and short description.
 2. *Current profile*: select button with the active name; it opens a selection list with all profiles
-   and, below them, suggestions that do not exist yet – character key ("Name - Realm"), realm name,
-   localized class name and `"Default"`, marked "(new)".
+   and, below them, suggestions that do not exist yet – character key ("Name - Realm", in WoW Forever
+   "First name Last name"), realm name (only if there is one), localized class name and `"Default"`, marked "(new)".
 3. *New profile*: edit box and *Create* button (Enter works as well); the edit box is cleared afterwards.
 4. *Copy from*: select button with the other profiles (no confirmation).
 5. *Delete a profile*: select button with the other profiles, then a confirmation.
@@ -763,7 +766,7 @@ permissions for the WoW folder.
 | `/lptest status` | `LP.minor`, `LP.STYLE_VERSION`, `LP.MENU_VERSION`, `LP.DIAGNOSTICS_VERSION`, `LP.PROFILES_VERSION`, `LP.activeFrom` and both `IsStyled` values of all test targets. |
 | `/lptest diag` | Prints `LP:GetDiagnostics()` field by field: `minor`, `from`, the three versions, `id`/`addon`/`version`/`libMinor`/`profile` of every addon and `addon`/`minor`/`registered` of every recorded copy. Shows the folder names read from the file vararg. |
 | `/lptest audit` | Lists every entry of `LP.styleRegistry` with its variant and whether its border frame has a `SetBackdrop` method or a `backdropInfo` field (both expected: no). Ends with `audit ok` or the number of findings. |
-| `/lptest profile` | Current profile, character key and its stored entry, profile list, `optionA`/`value`/`expTest`/`nested`, `migrated` and the block state. |
+| `/lptest profile` | Current profile, character key used by the library (`LP:_ProfileCharKey`) and its stored entry, profile list, `optionA`/`value`/`expTest`/`nested`, `migrated` and the block state. |
 | `/lptest profile set <name>` / `copy <name>` / `del <name>` | `LP:SetProfile` / `LP:CopyProfile` / `LP:DeleteProfile`; prints the return values. The name keeps its case and spaces. |
 | `/lptest profile reset` | `LP:ResetProfile`. |
 | `/lptest profile exp` | `expTest` in the current profile cycles `nil` -> `false` -> `true` -> `nil` (not in `defaults`, so `nil` survives filling). |
