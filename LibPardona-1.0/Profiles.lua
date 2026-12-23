@@ -107,13 +107,16 @@ local function SafeUnregisterEvent(frame, event)
     pcall(frame.UnregisterEvent, frame, event)
 end
 
-local function AddSpecialFrame(name)
+-- Escape closes all open special frames at once, including the options window. The profile list and
+-- the confirmation handle Escape themselves; entries left behind by an earlier copy are removed.
+local function RemoveSpecialFrame(name)
     if type(UISpecialFrames) ~= "table" then return end
-    for _, existing in ipairs(UISpecialFrames) do
-        if existing == name then return end
+    for index = #UISpecialFrames, 1, -1 do
+        if UISpecialFrames[index] == name then table.remove(UISpecialFrames, index) end
     end
-    table.insert(UISpecialFrames, name)
 end
+RemoveSpecialFrame("LibPardonaProfileList")
+RemoveSpecialFrame("LibPardonaProfileConfirm")
 
 -- A secret answer counts as combat: onChange must never run during combat lockdown.
 local function InCombat()
@@ -122,6 +125,29 @@ local function InCombat()
     if not ok then return false end
     if IsSecret(inCombat) then return true end
     return inCombat and true or false
+end
+
+-- SetPropagateKeyboardInput is protected in combat: never touched there, otherwise always via pcall.
+local function SetPropagate(frame, propagate)
+    if InCombat() or type(frame.SetPropagateKeyboardInput) ~= "function" then return end
+    if pcall(frame.SetPropagateKeyboardInput, frame, propagate) then frame.lpPropagate = propagate end
+end
+
+-- OnShow: all keys are passed on. If that cannot be set (first shown in combat, or shown in combat
+-- after Escape has closed the frame), the frame gets no keyboard input, so it never blocks keys.
+local function PrepareKeyboard(frame)
+    SetPropagate(frame, true)
+    pcall(frame.EnableKeyboard, frame, frame.lpPropagate == true)
+end
+
+-- OnKeyDown: Escape closes only this frame, every other key is passed on.
+local function HandleKeyDown(frame, key)
+    if not IsSecret(key) and key == "ESCAPE" then
+        SetPropagate(frame, false)
+        frame:Hide()
+    else
+        SetPropagate(frame, true)
+    end
 end
 
 local function Chat(text)
@@ -645,11 +671,14 @@ local function EnsureList()
         list:EnableMouse(true)
         list:Hide()
         list.lpRows = {}
-        AddSpecialFrame("LibPardonaProfileList")
         LP.frames.profileList = list
     end
     StyleFrame(list, "panel")
-    list:SetScript("OnShow", function(self) SafeRegisterEvent(self, "GLOBAL_MOUSE_DOWN") end)
+    list:SetScript("OnShow", function(self)
+        PrepareKeyboard(self)
+        SafeRegisterEvent(self, "GLOBAL_MOUSE_DOWN")
+    end)
+    list:SetScript("OnKeyDown", HandleKeyDown)
     list:SetScript("OnHide", function(self)
         SafeUnregisterEvent(self, "GLOBAL_MOUSE_DOWN")
         self.lpOwner = nil
@@ -716,6 +745,7 @@ function LP:_ToggleProfileList(owner)
         list:Hide()
         return
     end
+    self:_HideProfileConfirm() -- never both open: Escape closes exactly one of them
     local panel = owner.lpPanel
     local items = ListItems(panel.lpId, owner.lpKind)
     local width = NumberOr(owner:GetWidth(), CONTROL_WIDTH)
@@ -782,13 +812,14 @@ local function EnsureConfirm()
         dialog.lpYes:SetPoint("BOTTOMRIGHT", dialog, "BOTTOM", -6, 18)
         dialog.lpNo = CreateTextButton(dialog, L.PROFILE_CANCEL, 120)
         dialog.lpNo:SetPoint("BOTTOMLEFT", dialog, "BOTTOM", 6, 18)
-        AddSpecialFrame("LibPardonaProfileConfirm")
         LP.frames.profileConfirm = dialog
     end
     StyleFrame(dialog, "panel")
     StyleFont(dialog.lpText, "text")
     dialog.lpYes:SetScript("OnClick", function() LP:_ProfileConfirmYes() end)
     dialog.lpNo:SetScript("OnClick", function() LP:_HideProfileConfirm() end)
+    dialog:SetScript("OnShow", PrepareKeyboard)
+    dialog:SetScript("OnKeyDown", HandleKeyDown)
     dialog:SetScript("OnHide", function(self)
         self.lpPanel = nil
         self.lpAction = nil

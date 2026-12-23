@@ -463,7 +463,9 @@ right (full width) with a fixed height of 260 (`panel:GetHeight()`); it needs a 
 7. Message line: error texts, the combat message or the `canChange` message.
 
 Empty lists show "(none)". Selection lists close on a click outside (like the Pardona menu) and when the
-panel is hidden. The confirmation is one small reusable dialog of the library (Escape closes it). The
+panel is hidden. The confirmation is one small reusable dialog of the library (opening a
+selection list closes it). Escape closes only the open selection list or confirmation, the options window
+stays open; during combat Escape may close the options window as well. The
 panel refreshes on `OnShow` and after every action; several panels per addon are allowed. The frames are
 not protected, so everything stays usable in combat – actions are queued as described above.
 
